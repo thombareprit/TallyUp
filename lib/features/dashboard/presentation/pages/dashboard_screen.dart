@@ -1,18 +1,21 @@
 import 'package:flutter/material.dart';
 import '../widgets/customer_tile.dart';
 import '../widgets/filter_sheet.dart';
+import '../../../transactions/presentation/pages/transactions_screen.dart'; 
 
 class Person {
   final String name;
   final String lastDate;
-  final double balance;
+  double balance; 
   final bool isCustomer;
+  List<LedgerEntry> history; 
 
   Person({
     required this.name, 
     required this.lastDate, 
     required this.balance, 
-    required this.isCustomer
+    required this.isCustomer,
+    required this.history,
   });
 }
 
@@ -24,47 +27,29 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  // --- DATA LAYER (MOCK DATABASE) ---
-  List<Person> allEntries = [
-    Person(name: "Vrushabh", lastDate: "01 Jan, 2026", balance: -5600, isCustomer: true),
-    Person(name: "Prit", lastDate: "Today", balance: 0, isCustomer: true),
-    Person(name: "Maharashtra Steel", lastDate: "15 Mar, 2026", balance: 12000, isCustomer: false),
-    Person(name: "Logistics Co", lastDate: "10 Mar, 2026", balance: -450, isCustomer: false),
-  ];
-
-  String selectedSort = "Default"; // Options: Default, Name, Due Amount
-  List<String> selectedReminders = []; // Options: Today, Pending, Upcoming
-
-  // --- UI STATE ---
+  List<Person> allEntries = [];
+  String selectedSort = "Default";
   bool isCustomerTab = true; 
   bool isSearching = false; 
   String searchQuery = "";
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _phoneController = TextEditingController();
 
-  // --- FORMULAS (THE LOGIC ENGINE) ---
-  
-  // 1. Filter Logic: Search + Tab switching
   List<Person> get displayList {
-    // First, filter by Tab (Customer/Supplier) and Search Query
     List<Person> list = allEntries.where((p) {
       final matchesTab = p.isCustomer == isCustomerTab;
       final matchesSearch = p.name.toLowerCase().contains(searchQuery.toLowerCase());
       return matchesTab && matchesSearch;
     }).toList();
 
-    // Second, Apply Sorting
     if (selectedSort == "Name") {
       list.sort((a, b) => a.name.compareTo(b.name));
     } else if (selectedSort == "Due Amount") {
-      // Sort by largest debt first
       list.sort((a, b) => b.balance.abs().compareTo(a.balance.abs()));
     }
-
     return list;
   }
 
-  // 2. Summary Logic: Calculate totals dynamically
   double get totalGave => allEntries.where((p) => p.balance < 0).fold(0, (sum, p) => sum + p.balance.abs());
   double get totalGot => allEntries.where((p) => p.balance > 0).fold(0, (sum, p) => sum + p.balance);
 
@@ -90,19 +75,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     _buildSlidingTabBar(),
                     _buildNetBalanceCard(),
                     const Divider(height: 1),
-                    
-                    // The Dynamic List
                     if (displayList.isEmpty)
                       const Padding(
                         padding: EdgeInsets.all(50),
                         child: Center(child: Text("No entries found", style: TextStyle(color: Colors.grey))),
                       ),
-
-                    ...displayList.map((person) => CustomerTile(
-                      name: person.name, 
-                      lastDate: person.lastDate, 
-                      balance: person.balance
-                    )).toList(),
+                    // Spread operator directly on the map result
+                    ...displayList.map((person) => CustomerTile(person: person)),
                   ],
                 ),
               ),
@@ -120,8 +99,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // --- MODULAR WIDGET SECTIONS ---
-
+  // --- Utility Widgets ---
   PreferredSizeWidget _buildAppBar() {
     return AppBar(
       backgroundColor: Colors.transparent,
@@ -136,10 +114,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         : const Text("TallyUp", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
       actions: [
         IconButton(
-          onPressed: () => setState(() {
-            isSearching = !isSearching;
-            searchQuery = "";
-          }), 
+          onPressed: () => setState(() { isSearching = !isSearching; searchQuery = ""; }), 
           icon: Icon(isSearching ? Icons.close : Icons.search, color: Colors.white)
         ),
       ],
@@ -184,7 +159,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   alignment: isCustomerTab ? Alignment.centerLeft : Alignment.centerRight,
                   child: Container(
                     width: 100,
-                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(25), boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4)]),
+                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(25), boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 4)]),
                   ),
                 ),
                 Row(
@@ -200,20 +175,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
           IconButton(
             icon: const Icon(Icons.filter_list), 
             onPressed: () async {
-              // We 'await' the result from the bottom sheet
               final result = await showModalBottomSheet<String>(
                 context: context, 
                 isScrollControlled: true,
                 backgroundColor: Colors.transparent,
                 builder: (c) => const FilterSheet()
               );
-
-              // If the user picked a sort option, update the UI
-              if (result != null) {
-                setState(() {
-                  selectedSort = result;
-                });
-              }
+              if (result != null) setState(() => selectedSort = result);
             }
           ),
         ],
@@ -241,7 +209,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text("Net Balance", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey.shade700)),
-          Text("₹${net.abs().toStringAsFixed(0)} ${net < 0 ? '>' : '>'}", 
+          Text("₹${net.abs().toStringAsFixed(0)} >", 
             style: TextStyle(color: net < 0 ? Colors.red : Colors.green, fontWeight: FontWeight.bold, fontSize: 18)),
         ],
       ),
@@ -252,53 +220,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20))
-      ),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (context) => Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).viewInsets.bottom, 
-          left: 20, right: 20, top: 20
-        ),
+        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom, left: 20, right: 20, top: 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Visual handle at the top
             Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(10))),
             const SizedBox(height: 20),
-            Text(
-              "Add New ${isCustomerTab ? 'Customer' : 'Supplier'}", 
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)
-            ),
+            Text("Add New ${isCustomerTab ? 'Customer' : 'Supplier'}", style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             const SizedBox(height: 20),
-            
-            // Name Input
             TextField(
               controller: _nameController,
-              decoration: InputDecoration(
-                hintText: "Full Name",
-                prefixIcon: const Icon(Icons.person_outline),
-                filled: true,
-                fillColor: Colors.grey[100],
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-              ),
+              decoration: InputDecoration(hintText: "Full Name", prefixIcon: const Icon(Icons.person_outline), filled: true, fillColor: Colors.grey[100], border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none)),
             ),
             const SizedBox(height: 15),
-            
-            // RESTORED: Phone Number Input
             TextField(
               controller: _phoneController,
               keyboardType: TextInputType.phone,
-              decoration: InputDecoration(
-                hintText: "Phone Number (Optional)",
-                prefixIcon: const Icon(Icons.phone_outlined),
-                filled: true,
-                fillColor: Colors.grey[100],
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-              ),
+              decoration: InputDecoration(hintText: "Phone Number (Optional)", prefixIcon: const Icon(Icons.phone_outlined), filled: true, fillColor: Colors.grey[100], border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none)),
             ),
             const SizedBox(height: 25),
-            
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
@@ -309,21 +251,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         name: _nameController.text,
                         lastDate: "Today",
                         balance: 0,
-                        isCustomer: isCustomerTab
-                        // Note: In a real app, you'd add 'phone' to the Person class too!
+                        isCustomer: isCustomerTab,
+                        history: [], // CRITICAL FIX: Add the empty history list here
                       ));
                     });
-                    // Clear both controllers after saving
-                    _nameController.clear();
-                    _phoneController.clear();
+                    _nameController.clear(); _phoneController.clear();
                     Navigator.pop(context);
                   }
                 },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF004D40), 
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))
-                ),
+                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF004D40), padding: const EdgeInsets.symmetric(vertical: 16), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
                 child: const Text("SAVE", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
               ),
             ),
